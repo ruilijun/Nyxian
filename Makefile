@@ -1,4 +1,4 @@
-﻿# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 # Translation build (fast path).
 #
 # Upstream `make all` compiles the whole IDE including its bundled LLVM
