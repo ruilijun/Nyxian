@@ -1,26 +1,28 @@
 /*
- SPDX-License-Identifier: LicenseRef-EPSL-1.1
+  SPDX-License-Identifier: LicenseRef-EPSL-1.1
 
- Copyright (C) 2025 - 2026 emexlab
+  Copyright (C) 2025 - 2026 emexlab
 
- This file is part of Nyxian.
+  This file is part of Nyxian.
 
- Licensed under the emexLabs Public Source License, version 1.1
- (EPSL 1.1).
+  Licensed under the emexLabs Public Source License, version 1.1
+  (EPSL 1.1).
 
- Private use and modification are permitted under the license.
- Redistribution of source or binaries, modified or unmodified,
- requires prior written permission from emexLabs.
+  Private use and modification are permitted under the license.
+  Redistribution of source or binaries, modified or unmodified,
+  requires prior written permission from emexLabs.
 
- External deployment is subject to the source-availability
- requirements and other conditions of the license.
+  External deployment is subject to the source-availability
+  requirements and other conditions of the license.
 
- Provided "AS IS", without warranty, to the extent permitted by law.
+  Provided "AS IS", without warranty, to the extent permitted by law.
 
- See LICENSE for the full license terms.
+  See LICENSE for the full license terms.
 */
 
 #import <UI/Settings/NXSettingsTableViewController.h>
+#import <UI/Localization/NXLanguageViewController.h>
+#import <UI/Localization/NXLocalization.h>
 #import <Nyxian-Swift.h>
 
 @implementation NXSettingsTableViewController
@@ -39,7 +41,7 @@
 
 - (CFIndex)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    return NXApplicationState.extensionLessMode ? 3 : 4;
+    return NXApplicationState.extensionLessMode ? 4 : 5;
 }
 
 - (UITableViewCell*)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
@@ -69,6 +71,10 @@
         case 3:
             cell.imageView.image = [UIImage systemImageNamed:@"person.3.fill"];
             cell.textLabel.text = @"Credits";
+            break;
+        case 4:
+            cell.imageView.image = [UIImage systemImageNamed:@"globe"];
+            cell.textLabel.text = @"Language";
             break;
         default:
             break;
@@ -106,6 +112,9 @@
             break;
         case 3:
             viewController = [[CreditsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+            break;
+        case 4:
+            viewController = [[NXLanguageViewController alloc] init];
             break;
         default:
             break;
