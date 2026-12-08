@@ -1,0 +1,95 @@
+name: Build zh-Hans (Linux)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Cross-compile dylib and inject
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld zip unzip curl python3-venv
+          clang --version | head -1
+          ls -l "$(command -v ld64.lld)" || ls -l /usr/lib/llvm-*/bin/ld64.lld
+
+      - name: Fetch iOS SDK
+        run: |
+          set -e
+          git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
+          ls -d /tmp/sdks/iPhoneOS*.sdk | sort -V | tail -3
+
+      - name: Build libnxzh.dylib
+        run: |
+          set -e
+          SDK=$(ls -d /tmp/sdks/iPhoneOS*.sdk | sort -V | tail -1)
+          echo "using SDK: $SDK"
+          mkdir -p build
+          clang -target arm64-apple-ios16.0 -arch arm64 \
+            -dynamiclib -O2 -fobjc-arc \
+            -isysroot "$SDK" \
+            -F"$SDK/System/Library/Frameworks" \
+            -fuse-ld=lld \
+            -Wl,-undefined,dynamic_lookup \
+            -install_name @executable_path/Frameworks/libnxzh.dylib \
+            -o build/libnxzh.dylib \
+            i18n/NXLocalization.m i18n/NXLanguageViewController.m i18n/NXSettingsHook.m \
+            -framework UIKit -framework Foundation
+          ls -l build/libnxzh.dylib
+          python3 -c "
+          import sys
+          data = open(sys.argv[1], 'rb').read()
+          print('magic', data[:4].hex())
+          " build/libnxzh.dylib
+
+      - name: Fetch ldid
+        run: |
+          set -e
+          curl -fsSL -o build/ldid https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64
+          chmod +x build/ldid
+          ./build/ldid -h | head -2 || true
+
+      - name: Fetch official ipa
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o build/official.ipa \
+            https://github.com/emexlab/Nyxian/releases/download/0.11.4/Nyxian.ipa
+          ls -l build/official.ipa
+          cd build && unzip -q official.ipa && ls Payload
+
+      - name: Inject
+        run: |
+          set -e
+          python3 -m venv build/venv
+          build/venv/bin/pip install -q --disable-pip-version-check --upgrade pip lief
+          build/venv/bin/python i18n/inject.py build/Payload/Nyxian.app build/libnxzh.dylib
+          ./build/ldid -S build/Payload/Nyxian.app/Frameworks/libnxzh.dylib
+          echo "==> dylib ad-hoc signed"
+          ./build/ldid -S build/Payload/Nyxian.app/Nyxian || true
+
+      - name: Package
+        run: |
+          set -e
+          cd build
+          rm -f ../Nyxian.ipa
+          zip -qry ../Nyxian.ipa Payload
+          cd ..
+          ls -l Nyxian.ipa
+          unzip -l Nyxian.ipa | grep -E "libnxzh|Frameworks/" | head -5
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nyxian-zh-Hans
+          path: |
+            Nyxian.ipa
+            build/libnxzh.dylib
+          if-no-files-found: error
