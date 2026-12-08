@@ -70,10 +70,20 @@ jobs:
           set -e
           python3 -m venv build/venv
           build/venv/bin/pip install -q --disable-pip-version-check --upgrade pip lief
+          ./build/ldid -e build/Payload/Nyxian.app/Nyxian > build/entitlements.plist || true
+          if [ -s build/entitlements.plist ]; then
+            echo "==> captured original entitlements ($(wc -c < build/entitlements.plist) bytes)"
+            head -c 400 build/entitlements.plist || true
+          fi
           build/venv/bin/python i18n/inject.py build/Payload/Nyxian.app build/libnxzh.dylib
           ./build/ldid -S build/Payload/Nyxian.app/Frameworks/libnxzh.dylib
-          echo "==> dylib ad-hoc signed"
-          ./build/ldid -S build/Payload/Nyxian.app/Nyxian || true
+          if [ -s build/entitlements.plist ]; then
+            ./build/ldid -S"build/entitlements.plist" build/Payload/Nyxian.app/Nyxian
+            echo "==> app signed with the original entitlements"
+          else
+            ./build/ldid -S build/Payload/Nyxian.app/Nyxian
+            echo "==> app signed ad-hoc, no entitlements found"
+          fi
 
       - name: Package
         run: |
