@@ -54,6 +54,11 @@ NSString *NXInterfaceLanguageDisplayName(NXInterfaceLanguage language);
 /// language. Returns the input untouched when there is nothing to translate.
 NSString *NXLocalized(NSString *string);
 
+/// Applies the translation to everything that is already on screen. Called
+/// automatically after launch; exposed so the settings hook can refresh the
+/// table once it has grafted the language row in.
+void NXRetranslateHierarchy(void);
+
 /// Restarts Nyxian through LiveProcess when that symbol is available.
 /// Returns NO when the symbol is missing (the caller should then tell the
 /// user to restart manually).

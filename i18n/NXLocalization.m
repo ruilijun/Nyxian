@@ -662,31 +662,11 @@ BOOL NXRestartApplication(void)
 }
 @end
 
-#pragma mark - Bundle hook
+#pragma mark - Swizzling helpers
 
-// SwiftUI resolves Text("...") through the bundle localisation table instead of
-// through UIKit, so that path is answered by the bundled zh-Hans .lproj. Passing
-// the result through the same table keeps both paths in agreement and also
-// covers the NSLocalizedString uses that live in the app itself.
-@interface NSBundle (NyxianI18n)
-- (NSString *)nx_localizedStringForKey:(NSString *)key
-                                 value:(NSString *)value
-                                 table:(NSString *)tableName;
-@end
-
-@implementation NSBundle (NyxianI18n)
-
-- (NSString *)nx_localizedStringForKey:(NSString *)key
-                                 value:(NSString *)value
-                                 table:(NSString *)tableName
-{
-    NSString *result = [self nx_localizedStringForKey:key value:value table:tableName];
-    if(result.length == 0) return result;
-    if(self != [NSBundle mainBundle]) return result;
-    return NXLocalized(result);
-}
-
-@end
+// The interface is built from non-localised literals, so instead of rewriting
+// hundreds of call sites the display path is intercepted once. Only the rendered
+// text is touched; the values the app keeps are untouched.
 
 static void NXSwizzleInstanceMethod(Class cls, SEL original, SEL replacement)
 {
@@ -704,59 +684,171 @@ static void NXSwizzleClassMethod(Class cls, SEL original, SEL replacement)
     method_exchangeImplementations(source, target);
 }
 
-@interface NXLocalization : NSObject
-@end
-
-@implementation NXLocalization
-
-+ (void)load
+static void NXInstallSwizzles(void)
 {
-    NXSwizzleInstanceMethod([NSBundle class], @selector(localizedStringForKey:value:table:),
-                            @selector(nx_localizedStringForKey:value:table:));
+    static BOOL installed = NO;
+    if(installed) return;
+    installed = YES;
+    @try
+    {
+        NXSwizzleInstanceMethod([UILabel class], @selector(setText:), @selector(nx_setText:));
 
-    NXSwizzleInstanceMethod([UILabel class], @selector(setText:), @selector(nx_setText:));
+        NXSwizzleInstanceMethod([UITextField class], @selector(setPlaceholder:),
+                                @selector(nx_setPlaceholder:));
+        NXSwizzleInstanceMethod([UISearchBar class], @selector(setPlaceholder:),
+                                @selector(nx_setPlaceholder:));
 
-    NXSwizzleInstanceMethod([UITextField class], @selector(setPlaceholder:),
-                            @selector(nx_setPlaceholder:));
-    NXSwizzleInstanceMethod([UISearchBar class], @selector(setPlaceholder:),
-                            @selector(nx_setPlaceholder:));
+        NXSwizzleInstanceMethod([UIButton class], @selector(setTitle:forState:),
+                                @selector(nx_setTitle:forState:));
 
-    NXSwizzleInstanceMethod([UIButton class], @selector(setTitle:forState:),
-                            @selector(nx_setTitle:forState:));
+        NXSwizzleInstanceMethod([UIViewController class], @selector(setTitle:),
+                                @selector(nx_setTitle:));
 
-    NXSwizzleInstanceMethod([UIViewController class], @selector(setTitle:),
-                            @selector(nx_setTitle:));
+        NXSwizzleInstanceMethod([UINavigationItem class], @selector(setTitle:),
+                                @selector(nx_setTitle:));
+        NXSwizzleInstanceMethod([UINavigationItem class], @selector(initWithTitle:),
+                                @selector(nx_initWithTitle:));
 
-    NXSwizzleInstanceMethod([UINavigationItem class], @selector(setTitle:),
-                            @selector(nx_setTitle:));
-    NXSwizzleInstanceMethod([UINavigationItem class], @selector(initWithTitle:),
-                            @selector(nx_initWithTitle:));
+        NXSwizzleInstanceMethod([UIBarButtonItem class], @selector(setTitle:),
+                                @selector(nx_setTitle:));
+        NXSwizzleInstanceMethod([UIBarButtonItem class],
+                                @selector(initWithTitle:style:target:action:),
+                                @selector(nx_initWithTitle:style:target:action:));
 
-    NXSwizzleInstanceMethod([UIBarButtonItem class], @selector(setTitle:),
-                            @selector(nx_setTitle:));
-    NXSwizzleInstanceMethod([UIBarButtonItem class],
-                            @selector(initWithTitle:style:target:action:),
-                            @selector(nx_initWithTitle:style:target:action:));
+        NXSwizzleInstanceMethod([UITabBarItem class], @selector(setTitle:),
+                                @selector(nx_setTitle:));
+        NXSwizzleInstanceMethod([UITabBarItem class], @selector(initWithTitle:image:tag:),
+                                @selector(nx_initWithTitle:image:tag:));
+        NXSwizzleInstanceMethod([UITabBarItem class],
+                                @selector(initWithTitle:image:selectedImage:),
+                                @selector(nx_initWithTitle:image:selectedImage:));
 
-    NXSwizzleInstanceMethod([UITabBarItem class], @selector(setTitle:),
-                            @selector(nx_setTitle:));
-    NXSwizzleInstanceMethod([UITabBarItem class], @selector(initWithTitle:image:tag:),
-                            @selector(nx_initWithTitle:image:tag:));
-    NXSwizzleInstanceMethod([UITabBarItem class],
-                            @selector(initWithTitle:image:selectedImage:),
-                            @selector(nx_initWithTitle:image:selectedImage:));
+        NXSwizzleInstanceMethod([UISegmentedControl class],
+                                @selector(setTitle:forSegmentAtIndex:),
+                                @selector(nx_setTitle:forSegmentAtIndex:));
 
-    NXSwizzleInstanceMethod([UISegmentedControl class],
-                            @selector(setTitle:forSegmentAtIndex:),
-                            @selector(nx_setTitle:forSegmentAtIndex:));
+        NXSwizzleClassMethod([UIAlertAction class],
+                             @selector(actionWithTitle:style:handler:),
+                             @selector(nx_actionWithTitle:style:handler:));
 
-    NXSwizzleClassMethod([UIAlertAction class],
-                         @selector(actionWithTitle:style:handler:),
-                         @selector(nx_actionWithTitle:style:handler:));
+        NXSwizzleClassMethod([UIAlertController class],
+                             @selector(alertControllerWithTitle:message:preferredStyle:),
+                             @selector(nx_alertControllerWithTitle:message:preferredStyle:));
 
-    NXSwizzleClassMethod([UIAlertController class],
-                         @selector(alertControllerWithTitle:message:preferredStyle:),
-                         @selector(nx_alertControllerWithTitle:message:preferredStyle:));
+        NSLog(@"[nyxian-i18n] swizzles installed");
+    }
+    @catch(NSException *exception)
+    {
+        NSLog(@"[nyxian-i18n] swizzling aborted: %@", exception);
+    }
 }
 
-@end
+#pragma mark - Retranslation pass
+
+// Swizzling only affects text set from that point on, so whatever is already on
+// screen is walked once and translated in place. Running this after the interface
+// has been built is also what keeps a failure here from taking the app down at
+// launch: Nyxian boots in its original state and translation is applied late.
+
+static void NXRetranslateView(UIView *view)
+{
+    if(view == nil) return;
+
+    @try
+    {
+        if([view isKindOfClass:[UILabel class]])
+        {
+            UILabel *label = (UILabel *)view;
+            NSString *translated = NXLocalized(label.text);
+            if(translated != label.text) label.text = translated;
+        }
+        else if([view isKindOfClass:[UIButton class]])
+        {
+            UIButton *button = (UIButton *)view;
+            NSString *title = [button titleForState:UIControlStateNormal];
+            if(title.length != 0)
+            {
+                [button setTitle:NXLocalized(title) forState:UIControlStateNormal];
+            }
+        }
+        else if([view isKindOfClass:[UITextField class]])
+        {
+            UITextField *field = (UITextField *)view;
+            if(field.placeholder.length != 0) field.placeholder = NXLocalized(field.placeholder);
+        }
+        else if([view isKindOfClass:[UISearchBar class]])
+        {
+            UISearchBar *bar = (UISearchBar *)view;
+            if(bar.placeholder.length != 0) bar.placeholder = NXLocalized(bar.placeholder);
+        }
+        else if([view isKindOfClass:[UISegmentedControl class]])
+        {
+            UISegmentedControl *control = (UISegmentedControl *)view;
+            for(NSUInteger index = 0; index < control.numberOfSegments; index++)
+            {
+                NSString *title = [control titleForSegmentAtIndex:index];
+                if(title.length != 0)
+                {
+                    [control setTitle:NXLocalized(title) forSegmentAtIndex:index];
+                }
+            }
+        }
+    }
+    @catch(NSException *exception)
+    {
+        NSLog(@"[nyxian-i18n] skipped %@: %@", NSStringFromClass([view class]), exception);
+    }
+
+    for(UIView *child in view.subviews)
+    {
+        NXRetranslateView(child);
+    }
+}
+
+static void NXRetranslateBar(void)
+{
+    @try
+    {
+        UIApplication *application = [UIApplication sharedApplication];
+        for(UIWindow *window in application.windows)
+        {
+            NXRetranslateView(window);
+            UIViewController *root = window.rootViewController;
+            if(root != nil) NXRetranslateView(root.view);
+        }
+    }
+    @catch(NSException *exception)
+    {
+        NSLog(@"[nyxian-i18n] retranslation aborted: %@", exception);
+    }
+}
+
+void NXRetranslateHierarchy(void)
+{
+    NXRetranslateBar();
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        NXRetranslateBar();
+    });
+}
+
+static void NXStartTranslation(void)
+{
+    NXInstallSwizzles();
+    NXRetranslateHierarchy();
+}
+
+__attribute__((constructor)) static void NXLocalizationLoad(void)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter]
+            addObserverForName:UIApplicationDidFinishLaunchingNotification
+                        object:nil
+                         queue:[NSOperationQueue mainQueue]
+                    usingBlock:^(NSNotification *note) {
+            NXStartTranslation();
+        }];
+        NXStartTranslation();
+    });
+}

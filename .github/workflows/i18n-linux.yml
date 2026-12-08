@@ -44,6 +44,17 @@ jobs:
             i18n/NXLocalization.m i18n/NXLanguageViewController.m i18n/NXSettingsHook.m \
             -framework UIKit -framework Foundation
           ls -l build/libnxzh.dylib
+          clang -target arm64-apple-ios16.0 -arch arm64 \
+            -dynamiclib -O2 -fobjc-arc \
+            -isysroot "$SDK" \
+            -F"$SDK/System/Library/Frameworks" \
+            -fuse-ld=lld \
+            -Wl,-undefined,dynamic_lookup \
+            -install_name @executable_path/Frameworks/libnxnoop.dylib \
+            -o build/libnxnoop.dylib \
+            noop/noop.m \
+            -framework Foundation
+          ls -l build/libnxnoop.dylib
           python3 -c "
           import sys
           data = open(sys.argv[1], 'rb').read()
@@ -95,6 +106,15 @@ jobs:
           ls -l Nyxian.ipa
           unzip -l Nyxian.ipa | grep -E "libnxzh|Frameworks/" | head -5
 
+      - name: Upload plugin only
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nyxian-Plugin
+          path: |
+            build/libnxzh.dylib
+            build/libnxnoop.dylib
+          if-no-files-found: error
+
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
@@ -102,4 +122,5 @@ jobs:
           path: |
             Nyxian.ipa
             build/libnxzh.dylib
+            build/libnxnoop.dylib
           if-no-files-found: error
